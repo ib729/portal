@@ -76,7 +76,7 @@ function addTransferRow(
   id: string,
   name: string,
   totalBytes: number,
-  direction: "tx" | "rx",
+  direction: "Sending" | "Receiving",
 ): { status: HTMLSpanElement; li: HTMLLIElement } {
   const li = document.createElement("li");
   li.className = "transfer-item";
@@ -94,7 +94,7 @@ function addTransferRow(
 
 const fileReceiver = new FileReceiver({
   onStart(meta) {
-    addTransferRow(meta.fileId, meta.name, meta.size, "rx");
+    addTransferRow(meta.fileId, meta.name, meta.size, "Receiving");
   },
   onProgress(fileId, received, total) {
     const li = transferList.querySelector<HTMLLIElement>(`[data-id="${fileId}"]`);
@@ -111,7 +111,7 @@ const fileReceiver = new FileReceiver({
     const link = document.createElement("a");
     link.href = url;
     link.download = meta.name;
-    link.textContent = `save (${formatBytes(meta.size)})`;
+    link.textContent = `Save (${formatBytes(meta.size)})`;
 
     if (li) {
       li.querySelectorAll("span")[1]?.replaceWith(link);
@@ -131,7 +131,7 @@ const textSync = createTextSyncController((innerFrame) => {
   try {
     relay.sendBinary(cipher.encrypt(innerFrame));
   } catch (err) {
-    textErrEl.textContent = err instanceof Error ? err.message : "send failed";
+    textErrEl.textContent = err instanceof Error ? err.message : "Send failed";
   }
 });
 
@@ -169,7 +169,7 @@ function resetSessionState(): void {
   safetyCodeEl.textContent = "";
 }
 
-function wipeSession(reason = "session wiped", autoRestart = true): void {
+function wipeSession(reason = "Session wiped", autoRestart = true): void {
   resetSessionState();
   if (window.location.hash) {
     window.history.replaceState(null, "", "/");
@@ -179,7 +179,7 @@ function wipeSession(reason = "session wiped", autoRestart = true): void {
 
 function sendEncryptedInner(inner: Uint8Array): void {
   if (!cipher || !relay) {
-    throw new Error("session not ready");
+    throw new Error("Session not ready");
   }
   relay.sendBinary(cipher.encrypt(inner));
 }
@@ -189,7 +189,7 @@ function activateWorkspace(safetyCode: string): void {
   pairingEl.classList.add("hidden");
   stateEl.classList.add("hidden");
   workspaceEl.classList.remove("hidden");
-  safetyCodeEl.textContent = `code: ${safetyCode}`;
+  safetyCodeEl.textContent = `Code: ${safetyCode}`;
 }
 
 function handleDecryptedInner(inner: Uint8Array): void {
@@ -206,7 +206,7 @@ function processEncryptedFrame(frame: Uint8Array): void {
   const inner = cipher.decrypt(frame);
   if (!confirmed) {
     if (inner.byteLength !== 1 || inner[0] !== INNER_TAG.PING_CONFIRM) {
-      throw new Error("expected key confirmation");
+      throw new Error("Expected key confirmation");
     }
     activateWorkspace(pendingSafetyCode);
     return;
@@ -237,28 +237,28 @@ function startSession(): void {
     try {
       sessionIdRaw = fromBase64Url(parsed.roomId);
     } catch {
-      showState("invalid pairing link", true);
+      showState("Invalid pairing link", true);
       return;
     }
 
-    showState("connecting...");
+    showState("Connecting...");
     relay = new RelayClient(parsed.roomId, {
       onJoined(msg) {
         if (msg.role !== "B") {
-          wipeSession("session expired");
+          wipeSession("Session expired");
           return;
         }
-        stateText.textContent = "handshaking...";
+        stateText.textContent = "Handshaking...";
       },
       onPeerJoined() {},
       onPeerLeft() {
-        wipeSession("peer disconnected");
+        wipeSession("Peer disconnected");
       },
       onBinaryFrame(frame) {
         try {
           if (!cipher) {
             if (frame[0] !== FRAME_TAG.HELLO_A) {
-              throw new Error("expected HELLO_A");
+              throw new Error("Expected HELLO_A");
             }
             const res = completeResponderHandshake(
               sessionIdRaw,
@@ -274,7 +274,7 @@ function startSession(): void {
           processEncryptedFrame(frame);
         } catch (err) {
           wipeSession(
-            err instanceof Error ? err.message : "handshake failed",
+            err instanceof Error ? err.message : "Handshake failed",
           );
         }
       },
@@ -283,7 +283,7 @@ function startSession(): void {
       },
       onClose() {
         if (relay !== null) {
-          wipeSession("connection closed");
+          wipeSession("Connection closed");
         }
       },
     });
@@ -313,7 +313,7 @@ function startSession(): void {
   const maybeSendHelloA = () => {
     if (!helloASent && initiator && relay) {
       helloASent = true;
-      showState("handshaking...");
+      showState("Handshaking...");
       relay.sendBinary(initiator.helloAFrame);
     }
   };
@@ -328,13 +328,13 @@ function startSession(): void {
       maybeSendHelloA();
     },
     onPeerLeft() {
-      wipeSession("peer disconnected");
+      wipeSession("Peer disconnected");
     },
     onBinaryFrame(frame) {
       try {
         if (!cipher) {
           if (!initiator || frame[0] !== FRAME_TAG.HELLO_B) {
-            throw new Error("expected HELLO_B");
+            throw new Error("Expected HELLO_B");
           }
           const res = initiator.finish(frame);
           initiator = null;
@@ -346,7 +346,7 @@ function startSession(): void {
         processEncryptedFrame(frame);
       } catch (err) {
         wipeSession(
-          err instanceof Error ? err.message : "handshake failed",
+          err instanceof Error ? err.message : "Handshake failed",
         );
       }
     },
@@ -355,7 +355,7 @@ function startSession(): void {
     },
     onClose() {
       if (relay !== null) {
-        wipeSession("connection closed");
+        wipeSession("Connection closed");
       }
     },
   });
@@ -368,12 +368,12 @@ async function handleFiles(files: FileList | null): Promise<void> {
 
   for (const file of Array.from(files)) {
     if (file.size > LIMITS.MAX_FILE_BYTES) {
-      const row = addTransferRow(`err-${Date.now()}`, file.name, file.size, "tx");
-      row.status.textContent = "exceeds 250 MiB";
+      const row = addTransferRow(`err-${Date.now()}`, file.name, file.size, "Sending");
+      row.status.textContent = "Exceeds 250 MiB";
       continue;
     }
     const rowId = `tx-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-    const row = addTransferRow(rowId, file.name, file.size, "tx");
+    const row = addTransferRow(rowId, file.name, file.size, "Sending");
     try {
       await sendFile(
         file,
@@ -384,10 +384,10 @@ async function handleFiles(files: FileList | null): Promise<void> {
         },
         activeAbort.signal,
       );
-      row.status.textContent = `sent (${formatBytes(file.size)})`;
+      row.status.textContent = `Sent (${formatBytes(file.size)})`;
     } catch (err) {
       row.status.textContent =
-        err instanceof Error ? err.message : "failed";
+        err instanceof Error ? err.message : "Failed";
       break;
     }
   }
@@ -400,7 +400,7 @@ sharedText.addEventListener("input", () => {
   try {
     textSync.schedule(sharedText.value);
   } catch (err) {
-    textErrEl.textContent = err instanceof Error ? err.message : "text too large";
+    textErrEl.textContent = err instanceof Error ? err.message : "Text too large";
   }
 });
 
@@ -437,12 +437,12 @@ dropzone.addEventListener("drop", (e) => {
   void handleFiles(e.dataTransfer?.files ?? null);
 });
 
-wipeBtn.addEventListener("click", () => wipeSession("session wiped"));
+wipeBtn.addEventListener("click", () => wipeSession("Session wiped"));
 window.addEventListener("hashchange", () => {
   if (window.location.hash) {
     startSession();
   }
 });
-window.addEventListener("pagehide", () => wipeSession("session wiped", false));
+window.addEventListener("pagehide", () => wipeSession("Session wiped", false));
 
 startSession();
