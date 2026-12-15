@@ -13,7 +13,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.0",
