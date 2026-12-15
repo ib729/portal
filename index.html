@@ -13,8 +13,39 @@
   </head>
   <body>
     <main class="wrap">
-      <canvas id="qr" width="240" height="240"></canvas>
-      <p id="link" class="link"></p>
+      <section id="pairing" class="pairing">
+        <canvas id="qr" width="240" height="240"></canvas>
+        <p id="link" class="link"></p>
+      </section>
+
+      <section id="state" class="state hidden">
+        <p id="state-text" class="state-text"></p>
+        <button id="new-btn" type="button" class="btn hidden">new session</button>
+      </section>
+
+      <section id="workspace" class="workspace hidden">
+        <div class="bar">
+          <span id="safety-code" class="code"></span>
+          <button id="wipe-btn" type="button" class="btn">wipe</button>
+        </div>
+
+        <div class="block">
+          <textarea id="shared-text" rows="6" placeholder="text..."></textarea>
+          <div class="row">
+            <button id="copy-text-btn" type="button" class="btn">copy</button>
+            <button id="clear-text-btn" type="button" class="btn">clear</button>
+            <span id="text-err" class="msg"></span>
+          </div>
+        </div>
+
+        <div class="block">
+          <label id="dropzone" class="dropzone" for="file-input">
+            <span>drop files or click</span>
+            <input id="file-input" type="file" multiple class="hidden" />
+          </label>
+          <ul id="transfer-list" class="transfers"></ul>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
