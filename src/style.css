@@ -129,7 +129,7 @@ textarea:focus {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 16px;
+  gap: 6px;
 }
 
 .transfer-item {
