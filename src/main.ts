@@ -137,7 +137,11 @@ const textSync = createTextSyncController((innerFrame) => {
   }
 });
 
-function wipeSession(reason = "session wiped"): void {
+function resetSessionState(): void {
+  if (wipeTimer) {
+    clearTimeout(wipeTimer);
+    wipeTimer = null;
+  }
   textSync.cancel();
   activeAbort?.abort();
   activeAbort = null;
@@ -165,7 +169,10 @@ function wipeSession(reason = "session wiped"): void {
   }
   transferList.textContent = "";
   safetyCodeEl.textContent = "";
+}
 
+function wipeSession(reason = "session wiped"): void {
+  resetSessionState();
   if (window.location.hash) {
     window.history.replaceState(null, "", "/");
   }
@@ -224,10 +231,7 @@ function parseHashFragment(): { roomId: string; hashB64: string } | null {
 }
 
 function startSession(): void {
-  if (wipeTimer) {
-    clearTimeout(wipeTimer);
-    wipeTimer = null;
-  }
+  resetSessionState();
   const parsed = parseHashFragment();
 
   if (parsed) {
@@ -437,6 +441,11 @@ dropzone.addEventListener("drop", (e) => {
 
 wipeBtn.addEventListener("click", () => wipeSession("session wiped"));
 newBtn.addEventListener("click", () => startSession());
+window.addEventListener("hashchange", () => {
+  if (window.location.hash) {
+    startSession();
+  }
+});
 window.addEventListener("pagehide", () => wipeSession("session wiped"));
 
 startSession();
