@@ -1,3 +1,5 @@
+import "@fontsource/geist-mono/400.css";
+import "@fontsource/geist-mono/700.css";
 import QRCode from "qrcode";
 import {
   FRAME_TAG,
@@ -25,7 +27,6 @@ const qrCanvas = document.getElementById("qr") as HTMLCanvasElement;
 const linkEl = document.getElementById("link") as HTMLParagraphElement;
 const stateEl = document.getElementById("state") as HTMLElement;
 const stateText = document.getElementById("state-text") as HTMLParagraphElement;
-const newBtn = document.getElementById("new-btn") as HTMLButtonElement;
 const workspaceEl = document.getElementById("workspace") as HTMLElement;
 const safetyCodeEl = document.getElementById("safety-code") as HTMLSpanElement;
 const wipeBtn = document.getElementById("wipe-btn") as HTMLButtonElement;
@@ -53,7 +54,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-function showState(message: string, allowRestart = false): void {
+function showState(message: string, autoRestart = false): void {
   if (wipeTimer) {
     clearTimeout(wipeTimer);
     wipeTimer = null;
@@ -61,15 +62,12 @@ function showState(message: string, allowRestart = false): void {
   pairingEl.classList.add("hidden");
   workspaceEl.classList.add("hidden");
   stateEl.classList.remove("hidden");
-  stateText.classList.remove("hidden");
   stateText.textContent = message;
-  newBtn.classList.add("hidden");
 
-  if (allowRestart) {
+  if (autoRestart) {
     wipeTimer = setTimeout(() => {
       wipeTimer = null;
-      stateText.classList.add("hidden");
-      newBtn.classList.remove("hidden");
+      startSession();
     }, 1000);
   }
 }
@@ -171,12 +169,12 @@ function resetSessionState(): void {
   safetyCodeEl.textContent = "";
 }
 
-function wipeSession(reason = "session wiped"): void {
+function wipeSession(reason = "session wiped", autoRestart = true): void {
   resetSessionState();
   if (window.location.hash) {
     window.history.replaceState(null, "", "/");
   }
-  showState(reason, true);
+  showState(reason, autoRestart);
 }
 
 function sendEncryptedInner(inner: Uint8Array): void {
@@ -440,12 +438,11 @@ dropzone.addEventListener("drop", (e) => {
 });
 
 wipeBtn.addEventListener("click", () => wipeSession("session wiped"));
-newBtn.addEventListener("click", () => startSession());
 window.addEventListener("hashchange", () => {
   if (window.location.hash) {
     startSession();
   }
 });
-window.addEventListener("pagehide", () => wipeSession("session wiped"));
+window.addEventListener("pagehide", () => wipeSession("session wiped", false));
 
 startSession();

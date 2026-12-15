@@ -8,7 +8,7 @@ body {
   padding: 0;
   background: #ffffff;
   color: #000000;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
   line-height: 1.5;
 }

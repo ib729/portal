@@ -37,6 +37,8 @@ const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
