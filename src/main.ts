@@ -7,7 +7,7 @@ import {
   LIMITS,
   isValidRoomId,
 } from "../shared/protocol.js";
-import type { SessionCipher } from "./crypto/cipher.js";
+import { zeroize, type SessionCipher } from "./crypto/cipher.js";
 import {
   completeResponderHandshake,
   createInitiatorHandshake,
@@ -201,14 +201,18 @@ function handleDecryptedInner(inner: Uint8Array): void {
 function processEncryptedFrame(frame: Uint8Array): void {
   if (!cipher) return;
   const inner = cipher.decrypt(frame);
-  if (!confirmed) {
-    if (inner.byteLength !== 1 || inner[0] !== INNER_TAG.PING_CONFIRM) {
-      throw new Error("Expected key confirmation");
+  try {
+    if (!confirmed) {
+      if (inner.byteLength !== 1 || inner[0] !== INNER_TAG.PING_CONFIRM) {
+        throw new Error("Expected key confirmation");
+      }
+      activateWorkspace(pendingSafetyCode);
+      return;
     }
-    activateWorkspace(pendingSafetyCode);
-    return;
+    handleDecryptedInner(inner);
+  } finally {
+    zeroize(inner);
   }
-  handleDecryptedInner(inner);
 }
 
 function parseHashFragment(): { roomId: string; keyB64: string } | null {

@@ -80,7 +80,11 @@ export async function sendFile(
       frame.set(sliceBuf, 1 + FILE_ID_BYTES + 4);
 
       zeroize(sliceBuf);
-      sendInner(frame);
+      try {
+        sendInner(frame);
+      } finally {
+        zeroize(frame);
+      }
 
       sentBytes = end;
       onProgress(sentBytes, file.size);
