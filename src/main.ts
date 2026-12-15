@@ -31,8 +31,6 @@ const workspaceEl = document.getElementById("workspace") as HTMLElement;
 const safetyCodeEl = document.getElementById("safety-code") as HTMLSpanElement;
 const wipeBtn = document.getElementById("wipe-btn") as HTMLButtonElement;
 const sharedText = document.getElementById("shared-text") as HTMLTextAreaElement;
-const copyTextBtn = document.getElementById("copy-text-btn") as HTMLButtonElement;
-const clearTextBtn = document.getElementById("clear-text-btn") as HTMLButtonElement;
 const textErrEl = document.getElementById("text-err") as HTMLSpanElement;
 const dropzone = document.getElementById("dropzone") as HTMLLabelElement;
 const fileInput = document.getElementById("file-input") as HTMLInputElement;
@@ -401,20 +399,6 @@ sharedText.addEventListener("input", () => {
     textSync.schedule(sharedText.value);
   } catch (err) {
     textErrEl.textContent = err instanceof Error ? err.message : "Text too large";
-  }
-});
-
-copyTextBtn.addEventListener("click", () => {
-  if (sharedText.value) {
-    void navigator.clipboard.writeText(sharedText.value);
-  }
-});
-
-clearTextBtn.addEventListener("click", () => {
-  sharedText.value = "";
-  textErrEl.textContent = "";
-  if (confirmed) {
-    textSync.flush("");
   }
 });
 
