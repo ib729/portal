@@ -74,14 +74,13 @@ function addTransferRow(
   id: string,
   name: string,
   totalBytes: number,
-  direction: "Sending" | "Receiving",
 ): { status: HTMLSpanElement; li: HTMLLIElement } {
   const li = document.createElement("li");
   li.className = "transfer-item";
   li.dataset.id = id;
 
   const label = document.createElement("span");
-  label.textContent = `${direction}: ${name}`;
+  label.textContent = name;
   const status = document.createElement("span");
   status.textContent = `0 B / ${formatBytes(totalBytes)}`;
 
@@ -92,7 +91,7 @@ function addTransferRow(
 
 const fileReceiver = new FileReceiver({
   onStart(meta) {
-    addTransferRow(meta.fileId, meta.name, meta.size, "Receiving");
+    addTransferRow(meta.fileId, meta.name, meta.size);
   },
   onProgress(fileId, received, total) {
     const li = transferList.querySelector<HTMLLIElement>(`[data-id="${fileId}"]`);
@@ -366,12 +365,12 @@ async function handleFiles(files: FileList | null): Promise<void> {
 
   for (const file of Array.from(files)) {
     if (file.size > LIMITS.MAX_FILE_BYTES) {
-      const row = addTransferRow(`err-${Date.now()}`, file.name, file.size, "Sending");
+      const row = addTransferRow(`err-${Date.now()}`, file.name, file.size);
       row.status.textContent = "Exceeds 250 MiB";
       continue;
     }
     const rowId = `tx-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-    const row = addTransferRow(rowId, file.name, file.size, "Sending");
+    const row = addTransferRow(rowId, file.name, file.size);
     try {
       await sendFile(
         file,
