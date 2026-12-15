@@ -44,6 +44,7 @@ let pendingSafetyCode = "";
 let confirmed = false;
 let helloASent = false;
 let activeAbort: AbortController | null = null;
+let wipeTimer: ReturnType<typeof setTimeout> | null = null;
 const objectUrls: string[] = [];
 
 function formatBytes(bytes: number): string {
@@ -53,11 +54,24 @@ function formatBytes(bytes: number): string {
 }
 
 function showState(message: string, allowRestart = false): void {
+  if (wipeTimer) {
+    clearTimeout(wipeTimer);
+    wipeTimer = null;
+  }
   pairingEl.classList.add("hidden");
   workspaceEl.classList.add("hidden");
   stateEl.classList.remove("hidden");
+  stateText.classList.remove("hidden");
   stateText.textContent = message;
-  newBtn.classList.toggle("hidden", !allowRestart);
+  newBtn.classList.add("hidden");
+
+  if (allowRestart) {
+    wipeTimer = setTimeout(() => {
+      wipeTimer = null;
+      stateText.classList.add("hidden");
+      newBtn.classList.remove("hidden");
+    }, 1000);
+  }
 }
 
 function addTransferRow(
@@ -210,6 +224,10 @@ function parseHashFragment(): { roomId: string; hashB64: string } | null {
 }
 
 function startSession(): void {
+  if (wipeTimer) {
+    clearTimeout(wipeTimer);
+    wipeTimer = null;
+  }
   const parsed = parseHashFragment();
 
   if (parsed) {
