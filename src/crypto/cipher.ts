@@ -5,7 +5,9 @@ const KEY_BYTES = 32;
 const NONCE_BYTES = 24;
 const HEADER_BYTES = 9; // 1B tag + 8B uint64 seq
 const TAG_BYTES = 16;
+const LENGTH_PREFIX_BYTES = 4;
 const MAX_SEQ = 0xffff_ffff_ffff_ffffn;
+export const PAD_BUCKETS = [256, 1024, 4096, 16384, 65536, 262144] as const;
 
 export function zeroize(...buffers: Array<Uint8Array | null | undefined>): void {
   for (const buf of buffers) {
@@ -55,6 +57,51 @@ function makeAad(seq: bigint): Uint8Array {
   return aad;
 }
 
+function selectBucketSize(needed: number): number {
+  for (const bucket of PAD_BUCKETS) {
+    if (needed <= bucket) return bucket;
+  }
+  throw new Error("Plaintext exceeds maximum padded frame size");
+}
+
+function padPayload(innerPayload: Uint8Array): Uint8Array {
+  const bucketSize = selectBucketSize(
+    LENGTH_PREFIX_BYTES + innerPayload.byteLength,
+  );
+  const padded = new Uint8Array(bucketSize);
+  new DataView(padded.buffer).setUint32(0, innerPayload.byteLength, false);
+  padded.set(innerPayload, LENGTH_PREFIX_BYTES);
+  return padded;
+}
+
+function unpadPayload(padded: Uint8Array): Uint8Array {
+  try {
+    if (
+      padded.byteLength < LENGTH_PREFIX_BYTES ||
+      !(PAD_BUCKETS as readonly number[]).includes(padded.byteLength)
+    ) {
+      throw new Error("Invalid padded plaintext length");
+    }
+    const len = new DataView(
+      padded.buffer,
+      padded.byteOffset,
+      LENGTH_PREFIX_BYTES,
+    ).getUint32(0, false);
+    const end = LENGTH_PREFIX_BYTES + len;
+    if (end > padded.byteLength) {
+      throw new Error("Invalid inner payload length");
+    }
+    for (let i = end; i < padded.byteLength; i++) {
+      if (padded[i] !== 0) {
+        throw new Error("Non-zero padding byte");
+      }
+    }
+    return padded.slice(LENGTH_PREFIX_BYTES, end);
+  } finally {
+    zeroize(padded);
+  }
+}
+
 export class SessionCipher {
   private readonly txKey: Uint8Array;
   private readonly rxKey: Uint8Array;
@@ -85,9 +132,13 @@ export class SessionCipher {
     const seq = this.txSeq;
     const nonce = makeNonce(seq);
     const aad = makeAad(seq);
-    const ciphertext = xchacha20poly1305(this.txKey, nonce, aad).encrypt(
-      innerPayload,
-    );
+    const padded = padPayload(innerPayload);
+    let ciphertext: Uint8Array;
+    try {
+      ciphertext = xchacha20poly1305(this.txKey, nonce, aad).encrypt(padded);
+    } finally {
+      zeroize(padded);
+    }
 
     const frame = new Uint8Array(HEADER_BYTES + ciphertext.byteLength);
     frame.set(aad, 0);
@@ -101,7 +152,7 @@ export class SessionCipher {
     if (this.wiped) {
       throw new Error("Session cipher has been wiped");
     }
-    if (frame.byteLength < HEADER_BYTES + TAG_BYTES) {
+    if (frame.byteLength < HEADER_BYTES + LENGTH_PREFIX_BYTES + TAG_BYTES) {
       throw new Error("Encrypted frame too short");
     }
     if (frame[0] !== FRAME_TAG.ENC_DATA) {
@@ -116,9 +167,10 @@ export class SessionCipher {
     const nonce = makeNonce(seq);
     const aad = frame.subarray(0, HEADER_BYTES);
     const ciphertext = frame.subarray(HEADER_BYTES);
-    const plaintext = xchacha20poly1305(this.rxKey, nonce, aad).decrypt(
+    const padded = xchacha20poly1305(this.rxKey, nonce, aad).decrypt(
       ciphertext,
     );
+    const plaintext = unpadPayload(padded);
 
     this.expectedRxSeq += 1n;
     return plaintext;

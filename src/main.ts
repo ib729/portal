@@ -216,18 +216,18 @@ function processEncryptedFrame(frame: Uint8Array): void {
   handleDecryptedInner(inner);
 }
 
-function parseHashFragment(): { roomId: string; hashB64: string } | null {
+function parseHashFragment(): { roomId: string; keyB64: string } | null {
   const rawHash = window.location.hash.replace(/^#/, "");
   window.history.replaceState(null, "", "/");
   if (!rawHash) return null;
 
   const parts = rawHash.split(".");
   if (parts.length !== 2) return null;
-  const [roomId, hashB64] = parts;
-  if (!roomId || !hashB64 || !isValidRoomId(roomId) || hashB64.length !== 43) {
+  const [roomId, keyB64] = parts;
+  if (!roomId || !keyB64 || !isValidRoomId(roomId) || keyB64.length !== 43) {
     return null;
   }
-  return { roomId, hashB64 };
+  return { roomId, keyB64 };
 }
 
 function startSession(): void {
@@ -264,7 +264,7 @@ function startSession(): void {
             }
             const res = completeResponderHandshake(
               sessionIdRaw,
-              parsed.hashB64,
+              parsed.keyB64,
               frame,
             );
             cipher = res.cipher;
@@ -299,7 +299,7 @@ function startSession(): void {
 
   const { raw: sessionIdRaw, encoded: roomId } = generateSessionId();
   initiator = createInitiatorHandshake(sessionIdRaw);
-  const pairingUrl = `${window.location.origin}/#${roomId}.${initiator.fragmentHashB64}`;
+  const pairingUrl = `${window.location.origin}/#${roomId}.${initiator.fragmentKeyB64}`;
 
   linkEl.textContent = pairingUrl;
   void QRCode.toCanvas(qrCanvas, pairingUrl, {

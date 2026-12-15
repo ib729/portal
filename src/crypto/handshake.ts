@@ -1,5 +1,6 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { expand, extract } from "@noble/hashes/hkdf.js";
+import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { FRAME_TAG, LIMITS } from "../../shared/protocol.js";
@@ -13,14 +14,18 @@ import {
 const X25519_KEY_BYTES = 32;
 const MLKEM_PK_BYTES = 1184;
 const MLKEM_CT_BYTES = 1088;
-const HELLO_A_BYTES = 1 + X25519_KEY_BYTES + MLKEM_PK_BYTES;
-const HELLO_B_BYTES = 1 + X25519_KEY_BYTES + MLKEM_CT_BYTES;
-const HASH_BYTES = 32;
+const OOB_KEY_BYTES = 32;
+const MAC_BYTES = 32;
+const HELLO_A_BYTES = 1 + X25519_KEY_BYTES + MLKEM_PK_BYTES + MAC_BYTES;
+const HELLO_B_BYTES = 1 + X25519_KEY_BYTES + MLKEM_CT_BYTES + MAC_BYTES;
 
-const PROTOCOL_LABEL = new TextEncoder().encode("portal-v1");
-const INFO_A2B = new TextEncoder().encode("portal-v1-a2b");
-const INFO_B2A = new TextEncoder().encode("portal-v1-b2a");
-const INFO_SAFETY = new TextEncoder().encode("portal-v1-safety");
+const encoder = new TextEncoder();
+const PROTOCOL_LABEL = encoder.encode("portal-v1");
+const MAC_LABEL_A = encoder.encode("portal-v1-hello-a");
+const MAC_LABEL_B = encoder.encode("portal-v1-hello-b");
+const INFO_A2B = encoder.encode("portal-v1-a2b");
+const INFO_B2A = encoder.encode("portal-v1-b2a");
+const INFO_SAFETY = encoder.encode("portal-v1-safety");
 const SAFETY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 export function toBase64Url(bytes: Uint8Array): string {
@@ -63,6 +68,28 @@ function formatSafetyCode(bytes: Uint8Array): string {
   return code;
 }
 
+function computeHelloAMac(
+  kOob: Uint8Array,
+  sessionIdRaw: Uint8Array,
+  pkAx: Uint8Array,
+  pkApq: Uint8Array,
+): Uint8Array {
+  const msg = concatBytes(MAC_LABEL_A, sessionIdRaw, pkAx, pkApq);
+  return hmac(sha256, kOob, msg);
+}
+
+function computeHelloBMac(
+  kOob: Uint8Array,
+  sessionIdRaw: Uint8Array,
+  pkAx: Uint8Array,
+  pkApq: Uint8Array,
+  pkBx: Uint8Array,
+  ctPq: Uint8Array,
+): Uint8Array {
+  const msg = concatBytes(MAC_LABEL_B, sessionIdRaw, pkAx, pkApq, pkBx, ctPq);
+  return hmac(sha256, kOob, msg);
+}
+
 function deriveSessionKeys(
   sessionIdRaw: Uint8Array,
   pkAx: Uint8Array,
@@ -71,6 +98,7 @@ function deriveSessionKeys(
   ctPq: Uint8Array,
   ssX: Uint8Array,
   ssPq: Uint8Array,
+  kOob: Uint8Array,
 ): { keyA2B: Uint8Array; keyB2A: Uint8Array; safetyCode: string } {
   const transcript = concatBytes(
     PROTOCOL_LABEL,
@@ -81,7 +109,7 @@ function deriveSessionKeys(
     ctPq,
   );
   const transcriptHash = sha256(transcript);
-  const ikm = concatBytes(ssX, ssPq);
+  const ikm = concatBytes(ssX, ssPq, kOob);
   const prk = extract(sha256, ikm, transcriptHash);
 
   const keyA2B = expand(sha256, prk, INFO_A2B, 32);
@@ -101,7 +129,7 @@ export function generateSessionId(): { raw: Uint8Array; encoded: string } {
 
 export interface InitiatorHandshake {
   helloAFrame: Uint8Array;
-  fragmentHashB64: string;
+  fragmentKeyB64: string;
   finish: (helloBFrame: Uint8Array) => { cipher: SessionCipher; safetyCode: string };
   wipe: () => void;
 }
@@ -113,23 +141,27 @@ export function createInitiatorHandshake(
     throw new Error("Invalid session ID length");
   }
 
+  const kOob = new Uint8Array(OOB_KEY_BYTES);
+  globalThis.crypto.getRandomValues(kOob);
+  const fragmentKeyB64 = toBase64Url(kOob);
+
   const skAx = x25519.utils.randomSecretKey();
   const pkAx = x25519.getPublicKey(skAx);
   const mlkem = ml_kem768.keygen();
   const pkApq = mlkem.publicKey;
   const skApq = mlkem.secretKey;
 
+  const macA = computeHelloAMac(kOob, sessionIdRaw, pkAx, pkApq);
   const helloAFrame = new Uint8Array(HELLO_A_BYTES);
   helloAFrame[0] = FRAME_TAG.HELLO_A;
   helloAFrame.set(pkAx, 1);
   helloAFrame.set(pkApq, 1 + X25519_KEY_BYTES);
+  helloAFrame.set(macA, 1 + X25519_KEY_BYTES + MLKEM_PK_BYTES);
 
-  const commitment = sha256(helloAFrame.subarray(1));
-  const fragmentHashB64 = toBase64Url(commitment);
   let consumed = false;
 
   const wipe = () => {
-    zeroize(skAx, skApq);
+    zeroize(skAx, skApq, kOob);
     consumed = true;
   };
 
@@ -145,14 +177,31 @@ export function createInitiatorHandshake(
     }
 
     const pkBx = helloBFrame.subarray(1, 1 + X25519_KEY_BYTES);
-    const ctPq = helloBFrame.subarray(1 + X25519_KEY_BYTES);
+    const ctPq = helloBFrame.subarray(
+      1 + X25519_KEY_BYTES,
+      1 + X25519_KEY_BYTES + MLKEM_CT_BYTES,
+    );
+    const macB = helloBFrame.subarray(1 + X25519_KEY_BYTES + MLKEM_CT_BYTES);
 
     let ssX: Uint8Array | null = null;
     let ssPq: Uint8Array | null = null;
     let keyA2B: Uint8Array | null = null;
     let keyB2A: Uint8Array | null = null;
+    let expectedMacB: Uint8Array | null = null;
 
     try {
+      expectedMacB = computeHelloBMac(
+        kOob,
+        sessionIdRaw,
+        pkAx,
+        pkApq,
+        pkBx,
+        ctPq,
+      );
+      if (!constantTimeEqual(macB, expectedMacB)) {
+        throw new Error("Responder authentication failed");
+      }
+
       ssX = x25519.getSharedSecret(skAx, pkBx);
       if (isAllZero(ssX)) {
         throw new Error("Invalid peer X25519 public key");
@@ -167,6 +216,7 @@ export function createInitiatorHandshake(
         ctPq,
         ssX,
         ssPq,
+        kOob,
       );
       keyA2B = derived.keyA2B;
       keyB2A = derived.keyB2A;
@@ -177,16 +227,16 @@ export function createInitiatorHandshake(
       };
     } finally {
       wipe();
-      zeroize(ssX, ssPq, keyA2B, keyB2A);
+      zeroize(expectedMacB, ssX, ssPq, keyA2B, keyB2A);
     }
   };
 
-  return { helloAFrame, fragmentHashB64, finish, wipe };
+  return { helloAFrame, fragmentKeyB64, finish, wipe };
 }
 
 export function completeResponderHandshake(
   sessionIdRaw: Uint8Array,
-  expectedHashB64: string,
+  fragmentKeyB64: string,
   helloAFrame: Uint8Array,
 ): { helloBFrame: Uint8Array; cipher: SessionCipher; safetyCode: string } {
   if (sessionIdRaw.byteLength !== LIMITS.ROOM_ID_BYTES) {
@@ -199,26 +249,32 @@ export function completeResponderHandshake(
     throw new Error("Invalid HELLO_A frame");
   }
 
-  const expectedHash = fromBase64Url(expectedHashB64);
-  if (expectedHash.byteLength !== HASH_BYTES) {
-    throw new Error("Invalid fragment hash length");
-  }
-
-  const actualHash = sha256(helloAFrame.subarray(1));
-  if (!constantTimeEqual(actualHash, expectedHash)) {
-    throw new Error("Public key commitment mismatch");
-  }
-
-  const pkAx = helloAFrame.subarray(1, 1 + X25519_KEY_BYTES);
-  const pkApq = helloAFrame.subarray(1 + X25519_KEY_BYTES);
-
+  const kOob = fromBase64Url(fragmentKeyB64);
   const skBx = x25519.utils.randomSecretKey();
+  let expectedMacA: Uint8Array | null = null;
+  let macB: Uint8Array | null = null;
   let ssX: Uint8Array | null = null;
   let ssPq: Uint8Array | null = null;
   let keyA2B: Uint8Array | null = null;
   let keyB2A: Uint8Array | null = null;
 
   try {
+    if (kOob.byteLength !== OOB_KEY_BYTES) {
+      throw new Error("Invalid fragment key length");
+    }
+
+    const pkAx = helloAFrame.subarray(1, 1 + X25519_KEY_BYTES);
+    const pkApq = helloAFrame.subarray(
+      1 + X25519_KEY_BYTES,
+      1 + X25519_KEY_BYTES + MLKEM_PK_BYTES,
+    );
+    const macA = helloAFrame.subarray(1 + X25519_KEY_BYTES + MLKEM_PK_BYTES);
+
+    expectedMacA = computeHelloAMac(kOob, sessionIdRaw, pkAx, pkApq);
+    if (!constantTimeEqual(macA, expectedMacA)) {
+      throw new Error("Initiator authentication failed");
+    }
+
     const pkBx = x25519.getPublicKey(skBx);
     ssX = x25519.getSharedSecret(skBx, pkAx);
     if (isAllZero(ssX)) {
@@ -228,10 +284,20 @@ export function completeResponderHandshake(
     const enc = ml_kem768.encapsulate(pkApq);
     ssPq = enc.sharedSecret;
 
+    macB = computeHelloBMac(
+      kOob,
+      sessionIdRaw,
+      pkAx,
+      pkApq,
+      pkBx,
+      enc.cipherText,
+    );
+
     const helloBFrame = new Uint8Array(HELLO_B_BYTES);
     helloBFrame[0] = FRAME_TAG.HELLO_B;
     helloBFrame.set(pkBx, 1);
     helloBFrame.set(enc.cipherText, 1 + X25519_KEY_BYTES);
+    helloBFrame.set(macB, 1 + X25519_KEY_BYTES + MLKEM_CT_BYTES);
 
     const derived = deriveSessionKeys(
       sessionIdRaw,
@@ -241,6 +307,7 @@ export function completeResponderHandshake(
       enc.cipherText,
       ssX,
       ssPq,
+      kOob,
     );
     keyA2B = derived.keyA2B;
     keyB2A = derived.keyB2A;
@@ -251,6 +318,6 @@ export function completeResponderHandshake(
       safetyCode: derived.safetyCode,
     };
   } finally {
-    zeroize(skBx, ssX, ssPq, keyA2B, keyB2A);
+    zeroize(kOob, skBx, expectedMacA, macB, ssX, ssPq, keyA2B, keyB2A);
   }
 }
