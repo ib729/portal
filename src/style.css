@@ -88,8 +88,7 @@ textarea {
 }
 
 textarea:focus {
-  outline: 2px solid #000000;
-  outline-offset: -2px;
+  outline: none;
 }
 
 .btn {
